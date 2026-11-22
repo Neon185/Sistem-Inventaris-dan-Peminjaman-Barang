@@ -5,8 +5,6 @@
         </footer>
     </div><!-- /.main-wrap -->
 </div><!-- /.app-shell -->
-<?php elseif (!empty($authLayout)): ?>
-    </main>
 <?php else: ?>
     </main>
     <footer class="footer">
