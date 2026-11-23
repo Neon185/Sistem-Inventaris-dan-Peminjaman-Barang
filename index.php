@@ -12,4 +12,3 @@ if (isLoggedIn()) {
 redirect('auth/login.php');
 ?>
 
-//tes git commit dll
