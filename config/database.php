@@ -41,6 +41,46 @@ function e($str) {
     return htmlspecialchars($str, ENT_QUOTES, 'UTF-8');
 }
 
+function getSiteSettings($conn) {
+    static $siteSettings = null;
+    if ($siteSettings !== null) {
+        return $siteSettings;
+    }
+
+    $siteSettings = [
+        'site_name' => 'AssetHub',
+        'site_tagline' => 'Peminjaman Barang',
+        'site_description' => 'Sistem inventaris dan peminjaman barang.',
+    ];
+    $tableCheck = $conn->query("
+        SELECT 1
+        FROM information_schema.tables
+        WHERE table_schema = DATABASE() AND table_name = 'app_settings'
+        LIMIT 1
+    ");
+    if (!$tableCheck) {
+        throw new RuntimeException('Gagal memeriksa tabel pengaturan aplikasi: ' . $conn->error);
+    }
+    if ($tableCheck->num_rows === 0) {
+        return $siteSettings;
+    }
+
+    $settings = $conn->query("
+        SELECT setting_key, setting_value
+        FROM app_settings
+        WHERE setting_key IN ('site_name', 'site_tagline', 'site_description')
+    ");
+    if (!$settings) {
+        throw new RuntimeException('Gagal memuat pengaturan aplikasi: ' . $conn->error);
+    }
+    while ($setting = $settings->fetch_assoc()) {
+        if (array_key_exists($setting['setting_key'], $siteSettings)) {
+            $siteSettings[$setting['setting_key']] = $setting['setting_value'];
+        }
+    }
+    return $siteSettings;
+}
+
 function statusLabel($status) {
     $labels = [
         'pending'  => 'Menunggu',

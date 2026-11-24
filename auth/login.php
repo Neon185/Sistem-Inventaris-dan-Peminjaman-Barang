@@ -42,7 +42,7 @@ require_once __DIR__ . '/../includes/header.php';
     <div class="auth-card">
         <div class="auth-header">
             <i class="fas fa-boxes-stacked auth-icon"></i>
-            <h2>Login AssetHub</h2>
+            <h2>Login <?= e($siteSettings['site_name']) ?></h2>
             <p>Masuk ke akun Anda</p>
         </div>
 

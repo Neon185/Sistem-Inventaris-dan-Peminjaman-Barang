@@ -386,6 +386,19 @@ body.sidebar-collapsed .nav-section { padding: 0.5rem 0; }
     background: var(--surface);
     border: 1px solid var(--neon);
     border-radius: 999px;
+    color: var(--dark);
+    text-decoration: none;
+    transition: var(--transition);
+}
+
+.user-chip:hover {
+    border-color: var(--neon);
+    box-shadow: 0 0 12px rgba(101,240,168,0.2);
+}
+
+.user-chip:focus-visible {
+    outline: 2px solid var(--neon);
+    outline-offset: 3px;
 }
 
 .user-chip .avatar { width: 34px; height: 34px; font-size: 0.75rem; }
@@ -1155,6 +1168,72 @@ textarea {
 .detail-item p {
     font-weight: 600;
     margin-top: 0.25rem;
+}
+
+.profile-card {
+    width: 100%;
+}
+
+.profile-details {
+    grid-template-columns: 1fr;
+}
+
+.profile-overview {
+    display: flex;
+    align-items: center;
+    gap: 1.25rem;
+    padding-bottom: 1.5rem;
+    margin-bottom: 1.5rem;
+    border-bottom: 1px solid var(--border);
+}
+
+.profile-avatar {
+    width: 88px;
+    height: 88px;
+    font-size: 1.8rem;
+    border-width: 2px;
+    box-shadow: 0 0 18px rgba(101,240,168,0.28);
+}
+
+.profile-overview h2 {
+    margin-top: 0.4rem;
+    font-size: 1.35rem;
+    font-weight: 800;
+}
+
+.profile-overview p {
+    color: var(--secondary);
+}
+
+.settings-stack {
+    display: grid;
+    gap: 1.25rem;
+}
+
+.settings-card {
+    width: 100%;
+}
+
+.settings-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    border-top: 1px solid var(--border);
+    padding-top: 1rem;
+    margin-top: 0.5rem;
+}
+
+.settings-actions p {
+    color: var(--secondary);
+    font-size: 0.85rem;
+}
+
+@media (max-width: 768px) {
+    .settings-actions {
+        align-items: stretch;
+        flex-direction: column;
+    }
 }
 
 /* --- Empty State --- */
