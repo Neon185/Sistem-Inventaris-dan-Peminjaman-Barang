@@ -2,6 +2,39 @@
 // AssetHub - Main JavaScript
 // ============================================================
 
+// --- Toast notification (pengganti alert) ---
+function toast(message, type, action) {
+    var wrap = document.getElementById('toastWrap');
+    if (!wrap) {
+        wrap = document.createElement('div');
+        wrap.id = 'toastWrap';
+        wrap.className = 'toast-wrap';
+        wrap.setAttribute('aria-live', 'polite');
+        document.body.appendChild(wrap);
+    }
+    var el = document.createElement('div');
+    el.className = 'toast toast-' + (type || 'info');
+    var icons = { success: 'fa-circle-check', danger: 'fa-circle-exclamation', warning: 'fa-triangle-exclamation', info: 'fa-circle-info' };
+    var icon = document.createElement('i');
+    icon.className = 'fas ' + (icons[type] || icons.info);
+    var text = document.createElement('span');
+    text.textContent = message;
+    el.appendChild(icon);
+    el.appendChild(text);
+    if (action && action.href) {
+        var a = document.createElement('a');
+        a.href = action.href;
+        a.textContent = action.label || 'Lihat';
+        el.appendChild(a);
+    }
+    wrap.appendChild(el);
+    requestAnimationFrame(function () { el.classList.add('show'); });
+    setTimeout(function () {
+        el.classList.remove('show');
+        setTimeout(function () { el.remove(); }, 300);
+    }, 4000);
+}
+
 document.addEventListener('DOMContentLoaded', function() {
 
     // --- Sidebar: collapse (desktop) / slide-in (mobile) ---
@@ -73,35 +106,68 @@ document.addEventListener('DOMContentLoaded', function() {
     });
 });
 
-// --- Cart functionality for peminjaman ---
+// --- Keranjang peminjaman (tersimpan di sessionStorage agar tidak hilang saat pindah halaman) ---
+var CART_KEY = 'assethub_cart';
 var cart = [];
 
-function addToCart(id, nama, stok) {
-    var existing = cart.find(function(item) { return item.id === id; });
-    if (existing) {
-        alert('Barang sudah ada di keranjang peminjaman.');
-        return;
-    }
-    cart.push({ id: id, nama: nama, stok: stok, jumlah: 1 });
+function loadCart() {
+    try {
+        var raw = sessionStorage.getItem(CART_KEY);
+        var data = raw ? JSON.parse(raw) : [];
+        cart = Array.isArray(data) ? data : [];
+    } catch (err) { cart = []; }
+}
+
+function saveCart() {
+    try { sessionStorage.setItem(CART_KEY, JSON.stringify(cart)); } catch (err) {}
+}
+
+function clearCart() {
+    cart = [];
+    try { sessionStorage.removeItem(CART_KEY); } catch (err) {}
     renderCart();
 }
 
+function escapeHtml(str) {
+    return String(str).replace(/[&<>"']/g, function (c) {
+        return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+}
+
+function addToCart(id, nama, stok) {
+    id = parseInt(id, 10);
+    stok = parseInt(stok, 10);
+    var existing = cart.find(function (item) { return item.id === id; });
+    if (existing) {
+        toast('"' + nama + '" sudah ada di keranjang peminjaman.', 'warning');
+        return;
+    }
+    cart.push({ id: id, nama: nama, stok: stok, jumlah: 1 });
+    saveCart();
+    renderCart();
+    var onPinjam = !!document.getElementById('cart-items');
+    toast('"' + nama + '" ditambahkan ke keranjang.', 'success',
+        onPinjam ? null : { href: 'peminjaman.php', label: 'Lihat keranjang' });
+}
+
 function removeFromCart(id) {
-    cart = cart.filter(function(item) { return item.id !== id; });
+    cart = cart.filter(function (item) { return item.id !== id; });
+    saveCart();
     renderCart();
 }
 
 function updateQty(id, qty) {
-    var item = cart.find(function(item) { return item.id === id; });
+    var item = cart.find(function (item) { return item.id === id; });
     if (item) {
-        qty = parseInt(qty);
-        if (qty < 1) qty = 1;
+        qty = parseInt(qty, 10);
+        if (isNaN(qty) || qty < 1) qty = 1;
         if (qty > item.stok) {
-            alert('Jumlah melebihi stok tersedia (' + item.stok + ')');
+            toast('Jumlah melebihi stok tersedia (' + item.stok + ').', 'warning');
             qty = item.stok;
         }
         item.jumlah = qty;
     }
+    saveCart();
     renderCart();
 }
 
@@ -122,12 +188,12 @@ function renderCart() {
     var html = '';
     var hiddenHtml = '';
 
-    cart.forEach(function(item, index) {
+    cart.forEach(function (item) {
         html += '<div class="cart-item">' +
-            '<span class="cart-item-name">' + item.nama + '</span>' +
+            '<span class="cart-item-name">' + escapeHtml(item.nama) + '</span>' +
             '<div class="cart-item-qty">' +
             '<input type="number" min="1" max="' + item.stok + '" value="' + item.jumlah + '" onchange="updateQty(' + item.id + ', this.value)">' +
-            '<button type="button" class="btn-remove" onclick="removeFromCart(' + item.id + ')"><i class="fas fa-times-circle"></i></button>' +
+            '<button type="button" class="btn-remove" onclick="removeFromCart(' + item.id + ')" aria-label="Hapus"><i class="fas fa-times-circle"></i></button>' +
             '</div></div>';
 
         hiddenHtml += '<input type="hidden" name="barang_id[]" value="' + item.id + '">' +
@@ -138,3 +204,6 @@ function renderCart() {
     if (hiddenInputs) hiddenInputs.innerHTML = hiddenHtml;
     if (cartCount) cartCount.textContent = cart.length;
 }
+
+loadCart();
+document.addEventListener('DOMContentLoaded', renderCart);
