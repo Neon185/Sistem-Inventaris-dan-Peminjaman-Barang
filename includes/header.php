@@ -4,6 +4,8 @@ $currentFile = str_replace('\\', '/', $_SERVER['SCRIPT_FILENAME']);
 $depth = substr_count(str_replace($root, '', $currentFile), '/') - 1;
 $prefix = str_repeat('../', max(0, $depth));
 $currentPage = basename($_SERVER['SCRIPT_NAME']);
+$logoPath = $prefix . 'assets/css/asset%20hub%20logo.jpg';
+$siteSettings = getSiteSettings($conn);
 
 // Menu sidebar (berbeda untuk admin dan user)
 $menu = [];
@@ -16,6 +18,8 @@ if (isLoggedIn()) {
         $menu = [
             ['section' => 'Utama'],
             ['admin/dashboard.php',   'fa-gauge-high',       'Dashboard'],
+            ['admin/profile.php',     'fa-user',              'Profil Admin'],
+            ['admin/settings.php',    'fa-sliders',           'Pengaturan'],
             ['section' => 'Data Master'],
             ['admin/kategori.php',    'fa-tags',             'Kategori'],
             ['admin/barang.php',      'fa-box',              'Barang'],
@@ -36,32 +40,29 @@ if (isLoggedIn()) {
 }
 
 $pageTitles = [
-    'dashboard.php' => 'Dashboard', 'kategori.php' => 'Kategori', 'barang.php' => 'Barang',
+    'dashboard.php' => 'Dashboard', 'profile.php' => 'Profil Administrator',
+    'settings.php' => 'Pengaturan',
+    'kategori.php' => 'Kategori', 'barang.php' => 'Barang',
     'pengajuan.php' => 'Pengajuan', 'pengembalian.php' => 'Pengembalian',
     'katalog.php' => 'Katalog Barang', 'peminjaman.php' => 'Pinjam Barang', 'riwayat.php' => 'Riwayat',
 ];
-$topTitle = $pageTitles[$currentPage] ?? 'SiPinjam';
+$topTitle = $pageTitles[$currentPage] ?? $siteSettings['site_name'];
 
 $bulanId = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 $todayLabel = date('j') . ' ' . $bulanId[(int)date('n')] . ' ' . date('Y');
 
-$initials = '';
-if (isLoggedIn()) {
-    foreach (array_slice(preg_split('/\s+/', trim($_SESSION['nama'])), 0, 2) as $w) {
-        $initials .= mb_strtoupper(mb_substr($w, 0, 1));
-    }
-}
 ?>
 <!DOCTYPE html>
 <html lang="id">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>SiPinjam - Sistem Peminjaman Barang</title>
+    <meta name="description" content="<?= e($siteSettings['site_description']) ?>">
+    <title><?= e($siteSettings['site_name']) ?> - <?= e($siteSettings['site_tagline']) ?></title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <link rel="stylesheet" href="<?= $prefix ?>assets/css/style.css">
+    <link rel="stylesheet" href="<?= $prefix ?>assets/css/style.css?v=<?= filemtime(__DIR__ . '/../assets/css/style.css') ?>">
 </head>
 <?php if (isLoggedIn()): ?>
 <body class="app">
@@ -70,8 +71,8 @@ if (isLoggedIn()) {
     <!-- ===== SIDEBAR ===== -->
     <aside class="sidebar" id="sidebar">
         <a href="<?= $prefix ?>index.php" class="sidebar-brand">
-            <span class="brand-logo"><i class="fas fa-boxes-stacked"></i></span>
-            <span class="brand-text"><strong>SiPinjam</strong><small>Peminjaman Barang</small></span>
+            <span class="brand-logo"><img src="<?= e($logoPath) ?>" alt="Logo <?= e($siteSettings['site_name']) ?>" width="40" height="40"></span>
+            <span class="brand-text"><strong><?= e($siteSettings['site_name']) ?></strong><small><?= e($siteSettings['site_tagline']) ?></small></span>
         </a>
 
         <nav class="sidebar-nav">
@@ -92,10 +93,13 @@ if (isLoggedIn()) {
 
         <div class="sidebar-footer">
             <div class="sidebar-user">
-                <span class="avatar"><?= e($initials) ?></span>
+                <span class="avatar"><i class="fas fa-user" aria-hidden="true"></i></span>
                 <div class="sidebar-user-info">
                     <strong><?= e($_SESSION['nama']) ?></strong>
                     <small><?= isAdmin() ? 'Administrator' : 'Peminjam' ?></small>
+                    <?php if (isAdmin() && !empty($_SESSION['email'])): ?>
+                        <small class="sidebar-user-email"><?= e($_SESSION['email']) ?></small>
+                    <?php endif; ?>
                 </div>
             </div>
             <a href="<?= $prefix ?>auth/logout.php" class="logout-btn" title="Logout">
@@ -119,18 +123,29 @@ if (isLoggedIn()) {
             </div>
             <div class="topbar-right">
                 <div class="date-chip"><i class="fas fa-calendar-day"></i> <?= $todayLabel ?></div>
+                <?php if (isAdmin()): ?>
+                <a href="<?= $prefix ?>admin/profile.php" class="user-chip" title="Buka profil administrator">
+                <?php else: ?>
                 <div class="user-chip">
-                    <span class="avatar"><?= e($initials) ?></span>
+                <?php endif; ?>
+                    <span class="avatar"><i class="fas fa-user" aria-hidden="true"></i></span>
                     <span><?= e(explode(' ', trim($_SESSION['nama']))[0]) ?></span>
+                <?php if (isAdmin()): ?>
+                </a>
+                <?php else: ?>
                 </div>
+                <?php endif; ?>
             </div>
         </header>
         <main class="content">
+            <?php if ($errorMessage = flash('error')): ?>
+                <div class="alert alert-warning"><i class="fas fa-exclamation-circle"></i> <?= e($errorMessage) ?></div>
+            <?php endif; ?>
 <?php else: ?>
 <body class="guest">
     <header class="guest-bar">
         <a href="<?= $prefix ?>index.php">
-            <span class="brand-logo"><i class="fas fa-boxes-stacked"></i></span> SiPinjam
+            <span class="brand-logo"><img src="<?= e($logoPath) ?>" alt="Logo <?= e($siteSettings['site_name']) ?>" width="40" height="40"></span> <?= e($siteSettings['site_name']) ?>
         </a>
     </header>
     <main class="guest-main">

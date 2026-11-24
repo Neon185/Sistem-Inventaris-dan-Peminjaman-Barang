@@ -263,7 +263,7 @@ require_once __DIR__ . '/../includes/header.php';
     }
 
     Chart.defaults.font.family = "'Plus Jakarta Sans', 'Segoe UI', sans-serif";
-    Chart.defaults.color = '#64748b';
+    Chart.defaults.color = '#52665a';
 
     var topItems = <?= json_encode($topItems, JSON_UNESCAPED_UNICODE) ?>;
     var statusData = <?= json_encode(array_values($statusData)) ?>;
@@ -274,8 +274,8 @@ require_once __DIR__ . '/../includes/header.php';
     if (elTop && topItems.length) {
         var ctx = elTop.getContext('2d');
         var grad = ctx.createLinearGradient(0, 0, 400, 0);
-        grad.addColorStop(0, '#4f46e5');
-        grad.addColorStop(1, '#a855f7');
+        grad.addColorStop(0, '#145d3b');
+        grad.addColorStop(1, '#45a66e');
         new Chart(elTop, {
             type: 'bar',
             data: {
@@ -300,7 +300,7 @@ require_once __DIR__ . '/../includes/header.php';
                     }
                 },
                 scales: {
-                    x: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: '#eef0f6' } },
+                    x: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: '#e4ede5' } },
                     y: { grid: { display: false } }
                 }
             }
@@ -316,7 +316,7 @@ require_once __DIR__ . '/../includes/header.php';
                 labels: ['Menunggu', 'Disetujui', 'Dipinjam', 'Dikembalikan', 'Ditolak'],
                 datasets: [{
                     data: statusData,
-                    backgroundColor: ['#f59e0b', '#0ea5e9', '#4f46e5', '#10b981', '#f43f5e'],
+                    backgroundColor: ['#d69a32', '#65b987', '#18764a', '#2f9e66', '#c2414d'],
                     borderWidth: 3,
                     borderColor: '#ffffff'
                 }]
@@ -339,19 +339,19 @@ require_once __DIR__ . '/../includes/header.php';
                 datasets: [{
                     label: 'Pengajuan',
                     data: trend.map(function (t) { return t.total; }),
-                    borderColor: '#4f46e5',
-                    backgroundColor: 'rgba(79,70,229,0.12)',
+                    borderColor: '#18764a',
+                    backgroundColor: 'rgba(24,118,74,0.12)',
                     fill: true,
                     tension: 0.35,
                     pointRadius: 4,
-                    pointBackgroundColor: '#4f46e5'
+                    pointBackgroundColor: '#18764a'
                 }]
             },
             options: {
                 maintainAspectRatio: false,
                 plugins: { legend: { display: false } },
                 scales: {
-                    y: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: '#eef0f6' } },
+                    y: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: '#e4ede5' } },
                     x: { grid: { display: false } }
                 }
             }

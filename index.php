@@ -11,3 +11,4 @@ if (isLoggedIn()) {
 
 redirect('auth/login.php');
 ?>
+

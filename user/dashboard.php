@@ -194,12 +194,12 @@ require_once __DIR__ . '/../includes/header.php';
     }
 
     Chart.defaults.font.family = "'Plus Jakarta Sans', 'Segoe UI', sans-serif";
-    Chart.defaults.color = '#64748b';
+    Chart.defaults.color = '#52665a';
 
     var topItems = <?= json_encode($topItems, JSON_UNESCAPED_UNICODE) ?>;
     var grad = el.getContext('2d').createLinearGradient(0, 0, 400, 0);
-    grad.addColorStop(0, '#4f46e5');
-    grad.addColorStop(1, '#a855f7');
+    grad.addColorStop(0, '#145d3b');
+    grad.addColorStop(1, '#45a66e');
 
     new Chart(el, {
         type: 'bar',
@@ -221,7 +221,7 @@ require_once __DIR__ . '/../includes/header.php';
                 tooltip: { callbacks: { afterLabel: function (c) { return 'Diajukan ' + topItems[c.dataIndex].kali + ' kali'; } } }
             },
             scales: {
-                x: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: '#eef0f6' } },
+                x: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: '#e4ede5' } },
                 y: { grid: { display: false } }
             }
         }

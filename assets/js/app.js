@@ -1,5 +1,5 @@
 // ============================================================
-// SiPinjam - Main JavaScript
+// AssetHub - Main JavaScript
 // ============================================================
 
 document.addEventListener('DOMContentLoaded', function() {
