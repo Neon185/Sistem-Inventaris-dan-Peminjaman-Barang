@@ -7,6 +7,18 @@ $currentPage = basename($_SERVER['SCRIPT_NAME']);
 $logoPath = $prefix . 'assets/css/asset%20hub%20logo.jpg';
 $siteSettings = getSiteSettings($conn);
 
+// Foto profil pengguna yang sedang login
+$userFoto = null;
+if (isLoggedIn() && isset($conn)) {
+    $fotoStmt = $conn->prepare("SELECT foto FROM users WHERE id = ? LIMIT 1");
+    $fotoUid = (int)$_SESSION['user_id'];
+    $fotoStmt->bind_param('i', $fotoUid);
+    $fotoStmt->execute();
+    $fotoRow = $fotoStmt->get_result()->fetch_assoc();
+    $fotoStmt->close();
+    $userFoto = $fotoRow['foto'] ?? null;
+}
+
 // Menu sidebar (berbeda untuk admin dan user)
 $menu = [];
 $pendingBadge = 0;
@@ -26,11 +38,14 @@ if (isLoggedIn()) {
             ['section' => 'Transaksi'],
             ['admin/pengajuan.php',   'fa-clipboard-list',   'Pengajuan', $pendingBadge],
             ['admin/pengembalian.php','fa-rotate-left',      'Pengembalian'],
+            ['section' => 'Sistem'],
+            ['admin/log.php',         'fa-list-check',       'Log Aktivitas'],
         ];
     } else {
         $menu = [
             ['section' => 'Utama'],
             ['user/dashboard.php',  'fa-gauge-high',          'Dashboard'],
+            ['user/profile.php',    'fa-user',                'Profil Saya'],
             ['section' => 'Peminjaman'],
             ['user/katalog.php',    'fa-table-cells-large',   'Katalog Barang'],
             ['user/peminjaman.php', 'fa-hand-holding',        'Pinjam Barang'],
@@ -41,12 +56,16 @@ if (isLoggedIn()) {
 
 $pageTitles = [
     'dashboard.php' => 'Dashboard', 'profile.php' => 'Profil Administrator',
-    'settings.php' => 'Pengaturan',
+    'settings.php' => 'Pengaturan', 'log.php' => 'Log Aktivitas',
     'kategori.php' => 'Kategori', 'barang.php' => 'Barang',
     'pengajuan.php' => 'Pengajuan', 'pengembalian.php' => 'Pengembalian',
     'katalog.php' => 'Katalog Barang', 'peminjaman.php' => 'Pinjam Barang', 'riwayat.php' => 'Riwayat',
 ];
 $topTitle = $pageTitles[$currentPage] ?? $siteSettings['site_name'];
+if ($currentPage === 'profile.php' && isLoggedIn() && !isAdmin()) {
+    $topTitle = 'Profil Saya';
+}
+$profileUrl = $prefix . (isLoggedIn() && isAdmin() ? 'admin/profile.php' : 'user/profile.php');
 
 $bulanId = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 $todayLabel = date('j') . ' ' . $bulanId[(int)date('n')] . ' ' . date('Y');
@@ -93,7 +112,7 @@ $todayLabel = date('j') . ' ' . $bulanId[(int)date('n')] . ' ' . date('Y');
 
         <div class="sidebar-footer">
             <div class="sidebar-user">
-                <span class="avatar"><i class="fas fa-user" aria-hidden="true"></i></span>
+                <span class="avatar"><?= avatarInner($userFoto, $prefix) ?></span>
                 <div class="sidebar-user-info">
                     <strong><?= e($_SESSION['nama']) ?></strong>
                     <small><?= isAdmin() ? 'Administrator' : 'Peminjam' ?></small>
@@ -123,18 +142,10 @@ $todayLabel = date('j') . ' ' . $bulanId[(int)date('n')] . ' ' . date('Y');
             </div>
             <div class="topbar-right">
                 <div class="date-chip"><i class="fas fa-calendar-day"></i> <?= $todayLabel ?></div>
-                <?php if (isAdmin()): ?>
-                <a href="<?= $prefix ?>admin/profile.php" class="user-chip" title="Buka profil administrator">
-                <?php else: ?>
-                <div class="user-chip">
-                <?php endif; ?>
-                    <span class="avatar"><i class="fas fa-user" aria-hidden="true"></i></span>
+                <a href="<?= e($profileUrl) ?>" class="user-chip" title="Buka profil saya">
+                    <span class="avatar"><?= avatarInner($userFoto, $prefix) ?></span>
                     <span><?= e(explode(' ', trim($_SESSION['nama']))[0]) ?></span>
-                <?php if (isAdmin()): ?>
                 </a>
-                <?php else: ?>
-                </div>
-                <?php endif; ?>
             </div>
         </header>
         <main class="content">

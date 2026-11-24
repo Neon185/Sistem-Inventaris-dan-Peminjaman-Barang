@@ -17,6 +17,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $error = 'Semua field wajib diisi.';
     } elseif (empty($barangIds)) {
         $error = 'Pilih minimal satu barang untuk dipinjam.';
+    } elseif ($tanggalPinjam < date('Y-m-d')) {
+        $error = 'Tanggal pinjam tidak boleh sebelum hari ini.';
     } elseif ($tanggalKembali <= $tanggalPinjam) {
         $error = 'Tanggal kembali harus setelah tanggal pinjam.';
     } else {
@@ -26,8 +28,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $bid = intval($barangIds[$i]);
             $qty = intval($jumlahs[$i]);
             $check = $conn->query("SELECT stok_tersedia, nama_barang FROM barang WHERE id = $bid")->fetch_assoc();
-            if (!$check || $check['stok_tersedia'] < $qty) {
-                $error = "Stok '{$check['nama_barang']}' tidak mencukupi.";
+            if (!$check) {
+                $error = 'Ada barang yang tidak ditemukan. Muat ulang halaman lalu coba lagi.';
+                $valid = false;
+                break;
+            }
+            if ($qty < 1 || $check['stok_tersedia'] < $qty) {
+                $error = "Jumlah atau stok '{$check['nama_barang']}' tidak mencukupi.";
                 $valid = false;
                 break;
             }
@@ -54,6 +61,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $stmtDetail->close();
 
                 $conn->commit();
+                logAktivitas($conn, 'pengajuan_baru', "Mengajukan peminjaman #$peminjamanId (" . count($barangIds) . " jenis barang)");
                 $success = "Pengajuan peminjaman #$peminjamanId berhasil dibuat! Menunggu persetujuan admin.";
             } catch (Exception $ex) {
                 $conn->rollback();
@@ -109,7 +117,8 @@ require_once __DIR__ . '/../includes/header.php';
                             <td><span class="stock-info available"><?= $b['stok_tersedia'] ?></span></td>
                             <td><span class="badge badge-<?= $b['kondisi'] ?>"><?= ucfirst(str_replace('_', ' ', $b['kondisi'])) ?></span></td>
                             <td>
-                                <button type="button" class="btn btn-sm btn-primary" onclick="addToCart(<?= $b['id'] ?>, '<?= e($b['nama_barang']) ?>', <?= $b['stok_tersedia'] ?>)">
+                                <button type="button" class="btn btn-sm btn-primary btn-add-cart" aria-label="Tambah ke keranjang"
+                                    data-id="<?= (int)$b['id'] ?>" data-nama="<?= e($b['nama_barang']) ?>" data-stok="<?= (int)$b['stok_tersedia'] ?>">
                                     <i class="fas fa-plus"></i>
                                 </button>
                             </td>
@@ -155,13 +164,41 @@ require_once __DIR__ . '/../includes/header.php';
                     <textarea id="keperluan" name="keperluan" required placeholder="Jelaskan keperluan peminjaman barang..."></textarea>
                 </div>
 
-                <button type="submit" class="btn btn-primary btn-full" onclick="return cart.length > 0 || (alert('Pilih minimal satu barang!'), false)">
+                <button type="submit" class="btn btn-primary btn-full" onclick="return cart.length > 0 || (toast('Pilih minimal satu barang!', 'warning'), false)">
                     <i class="fas fa-paper-plane"></i> Ajukan Peminjaman
                 </button>
             </form>
         </div>
     </div>
 </div>
+
+<script>
+<?php if ($success): ?>
+clearCart();
+<?php endif; ?>
+document.querySelectorAll('.btn-add-cart').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+        addToCart(btn.dataset.id, btn.dataset.nama, btn.dataset.stok);
+    });
+});
+// Tanggal kembali minimal sehari setelah tanggal pinjam
+(function () {
+    var pinjam = document.getElementById('tanggal_pinjam');
+    var kembali = document.getElementById('tanggal_kembali_rencana');
+    if (!pinjam || !kembali) return;
+    function sync() {
+        pinjam.min = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+        if (!pinjam.value) return;
+        var d = new Date(pinjam.value + 'T00:00:00');
+        d.setDate(d.getDate() + 1);
+        var min = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+        kembali.min = min;
+        if (kembali.value && kembali.value < min) kembali.value = min;
+    }
+    pinjam.addEventListener('change', sync);
+    sync();
+})();
+</script>
 
 <style>
 @media (max-width: 768px) {
