@@ -19,6 +19,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $stmt = $conn->prepare("INSERT INTO kategori (nama_kategori, deskripsi) VALUES (?, ?)");
             $stmt->bind_param("ss", $nama, $desc);
             if ($stmt->execute()) {
+                logAktivitas($conn, 'kategori_ditambah', "Menambah kategori '$nama'");
                 $success = 'Kategori berhasil ditambahkan.';
             } else {
                 $error = 'Gagal menambahkan kategori.';
@@ -35,6 +36,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $stmt = $conn->prepare("UPDATE kategori SET nama_kategori = ?, deskripsi = ? WHERE id = ?");
             $stmt->bind_param("ssi", $nama, $desc, $id);
             if ($stmt->execute()) {
+                logAktivitas($conn, 'kategori_diubah', "Mengubah kategori '$nama'");
                 $success = 'Kategori berhasil diperbarui.';
             } else {
                 $error = 'Gagal memperbarui kategori.';
@@ -48,9 +50,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($check > 0) {
             $error = "Kategori tidak bisa dihapus karena masih digunakan oleh $check barang inventaris.";
         } else {
+            $oldName = $conn->query("SELECT nama_kategori FROM kategori WHERE id = $id")->fetch_assoc()['nama_kategori'] ?? "#$id";
             $stmt = $conn->prepare("DELETE FROM kategori WHERE id = ?");
             $stmt->bind_param("i", $id);
             if ($stmt->execute()) {
+                if (function_exists('logAktivitas')) {
+                    logAktivitas($conn, 'kategori_dihapus', "Menghapus kategori '$oldName'");
+                }
                 $success = 'Kategori berhasil dihapus.';
             } else {
                 $error = 'Gagal menghapus kategori.';

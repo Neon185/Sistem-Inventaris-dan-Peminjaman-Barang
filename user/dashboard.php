@@ -16,6 +16,19 @@ $overdue = $conn->query("
     WHERE user_id = $userId AND status = 'borrowed' AND tanggal_kembali_rencana < CURDATE()
 ")->fetch_assoc()['c'];
 
+// Peminjaman yang segera jatuh tempo (hari ini sampai 2 hari lagi)
+$dueSoon = $conn->query("
+    SELECT p.id, p.tanggal_kembali_rencana,
+    GROUP_CONCAT(b.nama_barang SEPARATOR ', ') AS barang_list
+    FROM peminjaman p
+    LEFT JOIN peminjaman_detail pd ON p.id = pd.peminjaman_id
+    LEFT JOIN barang b ON pd.barang_id = b.id
+    WHERE p.user_id = $userId AND p.status = 'borrowed'
+      AND p.tanggal_kembali_rencana BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 2 DAY)
+    GROUP BY p.id
+    ORDER BY p.tanggal_kembali_rencana ASC
+");
+
 // ---------- Diagram: barang paling sering dipinjam (semua pengguna) ----------
 $topItems = topBarang($conn, 6);
 
@@ -61,6 +74,13 @@ require_once __DIR__ . '/../includes/header.php';
     Ada <strong><?= $overdue ?></strong> peminjaman yang sudah melewati batas pengembalian. Segera kembalikan barangnya.
 </div>
 <?php endif; ?>
+
+<?php while ($d = $dueSoon->fetch_assoc()): ?>
+<div class="alert alert-warning">
+    <i class="fas fa-hourglass-half"></i>
+    <span>Peminjaman <strong>#<?= (int)$d['id'] ?></strong> (<?= e($d['barang_list'] ?: '-') ?>) harus dikembalikan <?= tenggatChip($d['tanggal_kembali_rencana']) ?></span>
+</div>
+<?php endwhile; ?>
 
 <!-- Statistik -->
 <div class="stats-grid">
@@ -164,7 +184,10 @@ require_once __DIR__ . '/../includes/header.php';
                         <td><?= e($row['barang_list'] ?: '-') ?></td>
                         <td><?= date('d/m/Y', strtotime($row['tanggal_pinjam'])) ?></td>
                         <td><?= date('d/m/Y', strtotime($row['tanggal_kembali_rencana'])) ?></td>
-                        <td><span class="badge badge-<?= e($row['status']) ?>"><?= statusLabel($row['status']) ?></span></td>
+                        <td>
+                            <span class="badge badge-<?= e($row['status']) ?>"><?= statusLabel($row['status']) ?></span>
+                            <?php if ($row['status'] === 'borrowed'): ?> <?= tenggatChip($row['tanggal_kembali_rencana']) ?><?php endif; ?>
+                        </td>
                     </tr>
                     <?php endwhile; ?>
                 </tbody>

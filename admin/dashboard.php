@@ -10,6 +10,25 @@ $pendingCount   = $conn->query("SELECT COUNT(*) as c FROM peminjaman WHERE statu
 $borrowedCount  = $conn->query("SELECT COUNT(*) as c FROM peminjaman WHERE status='borrowed'")->fetch_assoc()['c'];
 $returnedCount  = $conn->query("SELECT COUNT(*) as c FROM peminjaman WHERE status='returned'")->fetch_assoc()['c'];
 
+// ---------- Tenggat pengembalian ----------
+$lateCount = (int)$conn->query("SELECT COUNT(*) as c FROM peminjaman WHERE status='borrowed' AND tanggal_kembali_rencana < CURDATE()")->fetch_assoc()['c'];
+$soonCount = (int)$conn->query("SELECT COUNT(*) as c FROM peminjaman WHERE status='borrowed' AND tanggal_kembali_rencana BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 2 DAY)")->fetch_assoc()['c'];
+$attention = $conn->query("
+    SELECT p.id, p.tanggal_kembali_rencana, u.nama AS user_nama,
+    GROUP_CONCAT(CONCAT(b.nama_barang, ' (', pd.jumlah, ')') SEPARATOR ', ') AS barang_list
+    FROM peminjaman p
+    LEFT JOIN users u ON p.user_id = u.id
+    LEFT JOIN peminjaman_detail pd ON p.id = pd.peminjaman_id
+    LEFT JOIN barang b ON pd.barang_id = b.id
+    WHERE p.status = 'borrowed' AND p.tanggal_kembali_rencana <= DATE_ADD(CURDATE(), INTERVAL 2 DAY)
+    GROUP BY p.id
+    ORDER BY p.tanggal_kembali_rencana ASC, p.id ASC
+    LIMIT 5
+");
+
+// ---------- Aktivitas terbaru ----------
+$recentLogs = $conn->query("SELECT nama, role, aksi, detail, created_at FROM log_aktivitas ORDER BY created_at DESC, id DESC LIMIT 5");
+
 // ---------- Diagram: barang paling sering dipinjam ----------
 $topItems = topBarang($conn, 7);
 
@@ -71,7 +90,7 @@ require_once __DIR__ . '/../includes/header.php';
         <h1>Halo, <?= e($namaDepan) ?>!</h1>
         <p>
             <?php if ($pendingCount > 0): ?>
-                Ada <strong><?= $pendingCount ?></strong> pengajuan yang menunggu persetujuanmu, dan <strong><?= $borrowedCount ?></strong> barang sedang dipinjam.
+                Ada <strong><?= $pendingCount ?></strong> pengajuan yang menunggu persetujuanmu, dan <strong><?= $borrowedCount ?></strong> barang sedang dipinjam<?= $lateCount > 0 ? ', <strong>' . $lateCount . '</strong> di antaranya terlambat' : '' ?>.
             <?php else: ?>
                 Semua pengajuan sudah diproses. Saat ini ada <strong><?= $borrowedCount ?></strong> peminjaman yang masih berjalan.
             <?php endif; ?>
@@ -82,6 +101,14 @@ require_once __DIR__ . '/../includes/header.php';
         <a href="barang.php" class="btn btn-ghost"><i class="fas fa-box"></i> Kelola Barang</a>
     </div>
 </section>
+
+<?php if ($lateCount > 0): ?>
+<div class="alert alert-danger">
+    <i class="fas fa-triangle-exclamation"></i>
+    Ada <strong><?= $lateCount ?></strong> peminjaman yang melewati batas pengembalian.
+    <a href="pengembalian.php?f=late" style="margin-left:.5rem; text-decoration:underline;">Lihat yang terlambat</a>
+</div>
+<?php endif; ?>
 
 <!-- Statistik -->
 <div class="stats-grid">
@@ -109,6 +136,14 @@ require_once __DIR__ . '/../includes/header.php';
         <div class="stat-icon green"><i class="fas fa-check-double"></i></div>
         <div class="stat-info"><h3><?= $returnedCount ?></h3><p>Dikembalikan</p></div>
     </div>
+    <a href="pengembalian.php?f=late" class="stat-card stat-link">
+        <div class="stat-icon red"><i class="fas fa-triangle-exclamation"></i></div>
+        <div class="stat-info"><h3><?= $lateCount ?></h3><p>Terlambat</p></div>
+    </a>
+    <a href="pengembalian.php?f=soon" class="stat-card stat-link">
+        <div class="stat-icon yellow"><i class="fas fa-hourglass-half"></i></div>
+        <div class="stat-info"><h3><?= $soonCount ?></h3><p>Jatuh Tempo &le; 2 Hari</p></div>
+    </a>
 </div>
 
 <!-- Diagram baris 1 -->
@@ -200,6 +235,64 @@ require_once __DIR__ . '/../includes/header.php';
             </ul>
             <?php else: ?>
                 <div class="empty-state"><i class="fas fa-box-open"></i><p>Belum ada data barang</p></div>
+            <?php endif; ?>
+        </div>
+    </div>
+</div>
+
+<!-- Perlu perhatian + aktivitas -->
+<div class="dash-grid">
+    <div class="card">
+        <div class="card-header">
+            <div>
+                <h3><i class="fas fa-bell"></i> Perlu Perhatian</h3>
+                <div class="card-title-sub">Terlambat atau jatuh tempo dalam 2 hari</div>
+            </div>
+            <a href="pengembalian.php" class="btn btn-sm btn-outline">Kelola</a>
+        </div>
+        <div class="card-body">
+            <?php if ($attention->num_rows > 0): ?>
+            <ul class="attention-list">
+                <?php while ($a = $attention->fetch_assoc()): ?>
+                <li>
+                    <div>
+                        <strong>#<?= (int)$a['id'] ?> &middot; <?= e($a['user_nama']) ?></strong>
+                        <small><?= e($a['barang_list'] ?: '-') ?></small>
+                    </div>
+                    <?= tenggatChip($a['tanggal_kembali_rencana']) ?>
+                </li>
+                <?php endwhile; ?>
+            </ul>
+            <?php else: ?>
+                <div class="empty-state"><i class="fas fa-circle-check"></i><p>Tidak ada yang terlambat atau segera jatuh tempo</p></div>
+            <?php endif; ?>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            <div>
+                <h3><i class="fas fa-list-check"></i> Aktivitas Terbaru</h3>
+                <div class="card-title-sub">Lima kejadian terakhir di sistem</div>
+            </div>
+            <a href="log.php" class="btn btn-sm btn-outline">Semua</a>
+        </div>
+        <div class="card-body">
+            <?php if ($recentLogs && $recentLogs->num_rows > 0): ?>
+            <ul class="activity-list compact">
+                <?php while ($l = $recentLogs->fetch_assoc()): $lts = strtotime($l['created_at']); ?>
+                <li class="activity-item">
+                    <span class="activity-icon"><i class="fas fa-circle-dot"></i></span>
+                    <div class="activity-body">
+                        <div class="activity-top"><strong><?= e($l['nama']) ?></strong></div>
+                        <p><?= e($l['detail'] ?: $l['aksi']) ?></p>
+                    </div>
+                    <time class="activity-time"><?= date('d/m', $lts) ?><br><small><?= date('H:i', $lts) ?></small></time>
+                </li>
+                <?php endwhile; ?>
+            </ul>
+            <?php else: ?>
+                <div class="empty-state"><i class="fas fa-clock-rotate-left"></i><p>Belum ada aktivitas tercatat</p></div>
             <?php endif; ?>
         </div>
     </div>

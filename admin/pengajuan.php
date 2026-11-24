@@ -17,9 +17,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $pCheck = $conn->query("SELECT id, status FROM peminjaman WHERE id = $peminjamanId FOR UPDATE")->fetch_assoc();
             if (!$pCheck || $pCheck['status'] !== 'pending') {
                 $conn->rollback();
-                $error = 'Pengajuan tidak valid atau status bukan lagi pending.';
+                $error = "Pengajuan #$peminjamanId sudah diproses sebelumnya.";
             } else {
-                // Get details and check available stock
                 $details = $conn->query("SELECT pd.barang_id, pd.jumlah, b.stok_tersedia, b.nama_barang
                     FROM peminjaman_detail pd
                     JOIN barang b ON pd.barang_id = b.id
@@ -37,14 +36,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
 
                 if ($canApprove) {
-                    // Update status first
-                    $upd = $conn->query("UPDATE peminjaman SET status = 'approved' WHERE id = $peminjamanId AND status = 'pending'");
+                    $upd = $conn->query("UPDATE peminjaman SET status = 'approved', disetujui_at = NOW() WHERE id = $peminjamanId AND status = 'pending'");
                     if ($conn->affected_rows > 0) {
-                        // Reduce stock
                         foreach ($items as $d) {
                             $conn->query("UPDATE barang SET stok_tersedia = GREATEST(0, stok_tersedia - {$d['jumlah']}) WHERE id = {$d['barang_id']}");
                         }
                         $conn->commit();
+                        if (function_exists('logAktivitas')) {
+                            logAktivitas($conn, 'pengajuan_disetujui', "Menyetujui pengajuan #$peminjamanId");
+                        }
                         $success = "Pengajuan #$peminjamanId berhasil disetujui. Stok otomatis dikurangi.";
                     } else {
                         $conn->rollback();
@@ -66,9 +66,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $stmt = $conn->prepare("UPDATE peminjaman SET status = 'rejected', alasan_penolakan = ? WHERE id = ? AND status = 'pending'");
             $stmt->bind_param("si", $alasan, $peminjamanId);
             if ($stmt->execute() && $stmt->affected_rows > 0) {
+                if (function_exists('logAktivitas')) {
+                    logAktivitas($conn, 'pengajuan_ditolak', "Menolak pengajuan #$peminjamanId: " . mb_substr($alasan, 0, 120));
+                }
                 $success = "Pengajuan #$peminjamanId telah ditolak.";
             } else {
-                $error = 'Gagal menolak pengajuan (mungkin status sudah berubah).';
+                $error = "Pengajuan #$peminjamanId sudah diproses sebelumnya.";
             }
             $stmt->close();
         }
@@ -98,27 +101,49 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $error = 'Gagal membatalkan pengajuan.';
         }
     } elseif ($action === 'handover' && $peminjamanId) {
-        // Change approved to borrowed (serah terima)
-        $conn->query("UPDATE peminjaman SET status = 'borrowed' WHERE id = $peminjamanId AND status = 'approved'");
+        $conn->query("UPDATE peminjaman SET status = 'borrowed', diserahkan_at = NOW() WHERE id = $peminjamanId AND status = 'approved'");
         if ($conn->affected_rows > 0) {
+            if (function_exists('logAktivitas')) {
+                logAktivitas($conn, 'serah_terima', "Serah terima barang pengajuan #$peminjamanId");
+            }
             $success = "Pengajuan #$peminjamanId: barang telah diserahterimakan (status: Sedang Dipinjam).";
         } else {
-            $error = 'Gagal melakukan serah terima barang.';
+            $error = "Pengajuan #$peminjamanId tidak berstatus disetujui.";
         }
     }
 }
 
-// Get filter
+// Filter + pencarian
 $statusFilter = $_GET['status'] ?? 'pending';
 $validStatuses = ['pending', 'approved', 'rejected', 'borrowed', 'returned', 'all'];
 if (!in_array($statusFilter, $validStatuses)) $statusFilter = 'pending';
+$q = trim($_GET['q'] ?? '');
 
 $where = "WHERE 1=1";
+$types = '';
+$params = [];
 if ($statusFilter !== 'all') {
-    $where .= " AND p.status = '" . $conn->real_escape_string($statusFilter) . "'";
+    $where .= " AND p.status = ?";
+    $types .= 's';
+    $params[] = $statusFilter;
+}
+if ($q !== '') {
+    $like = '%' . $q . '%';
+    $where .= " AND (CAST(p.id AS CHAR) = ? OR u.nama LIKE ? OR u.email LIKE ? OR p.keperluan LIKE ?
+        OR EXISTS (SELECT 1 FROM peminjaman_detail d JOIN barang bb ON bb.id = d.barang_id
+                   WHERE d.peminjaman_id = p.id AND bb.nama_barang LIKE ?))";
+    $types .= 'sssss';
+    array_push($params, ltrim($q, '#'), $like, $like, $like, $like);
 }
 
-$list = $conn->query("
+$countStmt = $conn->prepare("SELECT COUNT(*) AS c FROM peminjaman p LEFT JOIN users u ON p.user_id = u.id $where");
+if ($params) $countStmt->bind_param($types, ...$params);
+$countStmt->execute();
+$totalRows = (int)$countStmt->get_result()->fetch_assoc()['c'];
+$countStmt->close();
+$pg = paginate($totalRows, 10);
+
+$listStmt = $conn->prepare("
     SELECT p.*, u.nama as user_nama, u.email as user_email,
     GROUP_CONCAT(CONCAT(b.nama_barang, ' (', pd.jumlah, ')') SEPARATOR ', ') as barang_list
     FROM peminjaman p
@@ -128,7 +153,11 @@ $list = $conn->query("
     $where
     GROUP BY p.id
     ORDER BY p.created_at DESC
+    LIMIT {$pg['perPage']} OFFSET {$pg['offset']}
 ");
+if ($params) $listStmt->bind_param($types, ...$params);
+$listStmt->execute();
+$list = $listStmt->get_result();
 
 require_once __DIR__ . '/../includes/header.php';
 ?>
@@ -147,13 +176,34 @@ require_once __DIR__ . '/../includes/header.php';
 <!-- Filter Status -->
 <div class="card mb-2">
     <div class="card-body">
+        <form method="GET" class="filter-bar">
+            <input type="hidden" name="status" value="<?= e($statusFilter) ?>">
+            <div class="search-field">
+                <i class="fas fa-search"></i>
+                <input type="text" name="q" value="<?= e($q) ?>" placeholder="Cari ID, peminjam, email, barang, atau keperluan...">
+            </div>
+            <button type="submit" class="btn btn-primary btn-sm"><i class="fas fa-search"></i> Cari</button>
+            <?php if ($q !== ''): ?><a href="?status=<?= e($statusFilter) ?>" class="btn btn-outline btn-sm"><i class="fas fa-xmark"></i> Reset</a><?php endif; ?>
+        </form>
         <div class="btn-group">
-            <a href="?status=all" class="btn <?= $statusFilter==='all' ? 'btn-primary' : 'btn-outline' ?> btn-sm">Semua</a>
-            <a href="?status=pending" class="btn <?= $statusFilter==='pending' ? 'btn-primary' : 'btn-outline' ?> btn-sm">Pending</a>
-            <a href="?status=approved" class="btn <?= $statusFilter==='approved' ? 'btn-primary' : 'btn-outline' ?> btn-sm">Approved</a>
-            <a href="?status=borrowed" class="btn <?= $statusFilter==='borrowed' ? 'btn-primary' : 'btn-outline' ?> btn-sm">Borrowed</a>
-            <a href="?status=returned" class="btn <?= $statusFilter==='returned' ? 'btn-primary' : 'btn-outline' ?> btn-sm">Returned</a>
-            <a href="?status=rejected" class="btn <?= $statusFilter==='rejected' ? 'btn-primary' : 'btn-outline' ?> btn-sm">Rejected</a>
+            <a href="?status=pending<?= $q !== '' ? '&q=' . urlencode($q) : '' ?>" class="btn <?= $statusFilter==='pending' ? 'btn-primary' : 'btn-outline' ?> btn-sm">
+                <i class="fas fa-clock"></i> Pending
+            </a>
+            <a href="?status=approved<?= $q !== '' ? '&q=' . urlencode($q) : '' ?>" class="btn <?= $statusFilter==='approved' ? 'btn-primary' : 'btn-outline' ?> btn-sm">
+                <i class="fas fa-check"></i> Approved
+            </a>
+            <a href="?status=borrowed<?= $q !== '' ? '&q=' . urlencode($q) : '' ?>" class="btn <?= $statusFilter==='borrowed' ? 'btn-primary' : 'btn-outline' ?> btn-sm">
+                <i class="fas fa-hand-holding"></i> Borrowed
+            </a>
+            <a href="?status=returned<?= $q !== '' ? '&q=' . urlencode($q) : '' ?>" class="btn <?= $statusFilter==='returned' ? 'btn-primary' : 'btn-outline' ?> btn-sm">
+                <i class="fas fa-undo"></i> Returned
+            </a>
+            <a href="?status=rejected<?= $q !== '' ? '&q=' . urlencode($q) : '' ?>" class="btn <?= $statusFilter==='rejected' ? 'btn-primary' : 'btn-outline' ?> btn-sm">
+                <i class="fas fa-times"></i> Rejected
+            </a>
+            <a href="?status=all<?= $q !== '' ? '&q=' . urlencode($q) : '' ?>" class="btn <?= $statusFilter==='all' ? 'btn-primary' : 'btn-outline' ?> btn-sm">
+                <i class="fas fa-list"></i> Semua
+            </a>
         </div>
     </div>
 </div>
@@ -188,7 +238,10 @@ require_once __DIR__ . '/../includes/header.php';
                         <td><?= date('d/m/Y', strtotime($row['tanggal_kembali_rencana'])) ?></td>
                         <td><?= e(mb_strimwidth($row['keperluan'], 0, 40, '...')) ?></td>
                         <td>
-                            <span class="badge badge-<?= $row['status'] ?>"><?= ucfirst($row['status']) ?></span>
+                            <span class="badge badge-<?= $row['status'] ?>"><?= statusLabel($row['status']) ?></span>
+                            <?php if ($row['status'] === 'borrowed'): ?>
+                                <br><?= tenggatChip($row['tanggal_kembali_rencana']) ?>
+                            <?php endif; ?>
                             <?php if ($row['alasan_penolakan']): ?>
                                 <br><small style="color:var(--danger)"><?= e($row['alasan_penolakan']) ?></small>
                             <?php endif; ?>
@@ -236,11 +289,12 @@ require_once __DIR__ . '/../includes/header.php';
                 </tbody>
             </table>
         </div>
+        <?= renderPager($pg) ?>
         <?php else: ?>
         <div class="empty-state">
             <i class="fas fa-inbox"></i>
             <h3>Tidak ada data</h3>
-            <p>Belum ada pengajuan dengan status "<?= $statusFilter ?>"</p>
+            <p><?= $q !== '' ? 'Tidak ada pengajuan yang cocok dengan pencarian "' . e($q) . '"' : 'Belum ada pengajuan dengan status "' . e(statusLabel($statusFilter)) . '"' ?></p>
         </div>
         <?php endif; ?>
     </div>
