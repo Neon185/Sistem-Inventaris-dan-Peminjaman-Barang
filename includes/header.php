@@ -40,7 +40,7 @@ if (isLoggedIn()) {
 }
 
 $pageTitles = [
-    'dashboard.php' => 'Dashboard', 'profile.php' => 'Profil Administrator',
+    'dashboard.php' => 'Dashboard', 'profile.php' => (isAdmin() ? 'Profil Administrator' : 'Profil Saya'),
     'settings.php' => 'Pengaturan',
     'kategori.php' => 'Kategori', 'barang.php' => 'Barang',
     'pengajuan.php' => 'Pengajuan', 'pengembalian.php' => 'Pengembalian',

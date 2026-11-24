@@ -7,6 +7,7 @@ if (isLoggedIn()) {
 
 $error = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    verify_csrf();
     $nama = trim($_POST['nama'] ?? '');
     $email = trim($_POST['email'] ?? '');
     $password = $_POST['password'] ?? '';
@@ -56,6 +57,7 @@ require_once __DIR__ . '/../includes/header.php';
         <?php endif; ?>
 
         <form method="POST" class="auth-form">
+            <?= csrf_field() ?>
             <div class="form-group">
                 <label for="nama"><i class="fas fa-user"></i> Nama Lengkap</label>
                 <input type="text" id="nama" name="nama" required placeholder="Nama lengkap" value="<?= e($nama ?? '') ?>">

@@ -41,6 +41,9 @@ require_once __DIR__ . '/../includes/header.php';
 
 <div class="page-header">
     <h1><i class="fas fa-th-list"></i> Katalog Barang</h1>
+    <a href="peminjaman.php" class="btn btn-primary">
+        <i class="fas fa-hand-holding"></i> Buka Form Peminjaman
+    </a>
 </div>
 
 <!-- Filter -->
@@ -61,6 +64,9 @@ require_once __DIR__ . '/../includes/header.php';
                 </select>
             </div>
             <button type="submit" class="btn btn-primary"><i class="fas fa-search"></i> Filter</button>
+            <?php if ($search || $kategoriFilter): ?>
+                <a href="katalog.php" class="btn btn-outline"><i class="fas fa-rotate-left"></i> Reset</a>
+            <?php endif; ?>
         </form>
     </div>
 </div>
@@ -87,10 +93,14 @@ require_once __DIR__ . '/../includes/header.php';
                 </span>
             </div>
             <div class="mt-1">
-                <small style="color:var(--secondary);"><i class="fas fa-tag"></i> <?= e($barang['nama_kategori']) ?></small>
+                <small style="color:var(--secondary);"><i class="fas fa-tag"></i> <?= e($barang['nama_kategori'] ?: 'Tanpa Kategori') ?></small>
             </div>
             <?php if ($barang['stok_tersedia'] > 0): ?>
-            <button class="btn btn-primary btn-full mt-2" onclick="addToCart(<?= $barang['id'] ?>, '<?= e($barang['nama_barang']) ?>', <?= $barang['stok_tersedia'] ?>)">
+            <button type="button" class="btn btn-primary btn-full mt-2"
+                data-action="add-to-cart"
+                data-id="<?= $barang['id'] ?>"
+                data-nama="<?= e($barang['nama_barang']) ?>"
+                data-stok="<?= $barang['stok_tersedia'] ?>">
                 <i class="fas fa-plus"></i> Tambah ke Peminjaman
             </button>
             <?php else: ?>
@@ -108,7 +118,7 @@ require_once __DIR__ . '/../includes/header.php';
         <div class="empty-state">
             <i class="fas fa-search"></i>
             <h3>Barang tidak ditemukan</h3>
-            <p>Coba ubah filter pencarian</p>
+            <p>Coba ubah filter pencarian Anda</p>
         </div>
     </div>
 </div>

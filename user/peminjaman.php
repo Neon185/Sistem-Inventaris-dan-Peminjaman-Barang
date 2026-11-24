@@ -6,58 +6,85 @@ $error = '';
 $success = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $userId = $_SESSION['user_id'];
+    verify_csrf();
+    $userId = (int)$_SESSION['user_id'];
     $tanggalPinjam = $_POST['tanggal_pinjam'] ?? '';
     $tanggalKembali = $_POST['tanggal_kembali_rencana'] ?? '';
     $keperluan = trim($_POST['keperluan'] ?? '');
-    $barangIds = $_POST['barang_id'] ?? [];
-    $jumlahs = $_POST['jumlah'] ?? [];
+    $rawBarangIds = $_POST['barang_id'] ?? [];
+    $rawJumlahs = $_POST['jumlah'] ?? [];
 
     if (empty($tanggalPinjam) || empty($tanggalKembali) || empty($keperluan)) {
-        $error = 'Semua field wajib diisi.';
-    } elseif (empty($barangIds)) {
-        $error = 'Pilih minimal satu barang untuk dipinjam.';
-    } elseif ($tanggalKembali <= $tanggalPinjam) {
-        $error = 'Tanggal kembali harus setelah tanggal pinjam.';
+        $error = 'Semua field (tanggal pinjam, rencana kembali, keperluan) wajib diisi.';
+    } elseif (empty($rawBarangIds) || !is_array($rawBarangIds)) {
+        $error = 'Pilih minimal satu barang untuk diajukan peminjamannya.';
+    } elseif ($tanggalKembali < $tanggalPinjam) {
+        $error = 'Tanggal kembali tidak boleh lebih awal dari tanggal pinjam.';
     } else {
-        // Validate stock
-        $valid = true;
-        for ($i = 0; $i < count($barangIds); $i++) {
-            $bid = intval($barangIds[$i]);
-            $qty = intval($jumlahs[$i]);
-            $check = $conn->query("SELECT stok_tersedia, nama_barang FROM barang WHERE id = $bid")->fetch_assoc();
-            if (!$check || $check['stok_tersedia'] < $qty) {
-                $error = "Stok '{$check['nama_barang']}' tidak mencukupi.";
-                $valid = false;
+        // Consolidate and validate items
+        $requestedItems = [];
+        for ($i = 0; $i < count($rawBarangIds); $i++) {
+            $bid = intval($rawBarangIds[$i] ?? 0);
+            $qty = intval($rawJumlahs[$i] ?? 0);
+            if ($bid <= 0 || $qty <= 0) {
+                $error = 'Jumlah unit barang yang dipinjam harus minimal 1.';
                 break;
             }
+            if (!isset($requestedItems[$bid])) {
+                $requestedItems[$bid] = 0;
+            }
+            $requestedItems[$bid] += $qty;
         }
 
-        if ($valid) {
+        if (!$error && empty($requestedItems)) {
+            $error = 'Pilih minimal satu barang.';
+        }
+
+        if (!$error) {
             $conn->begin_transaction();
             try {
-                // Insert peminjaman header
-                $stmt = $conn->prepare("INSERT INTO peminjaman (user_id, tanggal_pinjam, tanggal_kembali_rencana, keperluan, status) VALUES (?, ?, ?, ?, 'pending')");
-                $stmt->bind_param("isss", $userId, $tanggalPinjam, $tanggalKembali, $keperluan);
-                $stmt->execute();
-                $peminjamanId = $conn->insert_id;
-                $stmt->close();
+                // Validate stock against current database
+                foreach ($requestedItems as $bid => $qty) {
+                    $stmtCheck = $conn->prepare("SELECT stok_tersedia, nama_barang FROM barang WHERE id = ? FOR UPDATE");
+                    $stmtCheck->bind_param("i", $bid);
+                    $stmtCheck->execute();
+                    $check = $stmtCheck->get_result()->fetch_assoc();
+                    $stmtCheck->close();
 
-                // Insert details
-                $stmtDetail = $conn->prepare("INSERT INTO peminjaman_detail (peminjaman_id, barang_id, jumlah) VALUES (?, ?, ?)");
-                for ($i = 0; $i < count($barangIds); $i++) {
-                    $bid = intval($barangIds[$i]);
-                    $qty = intval($jumlahs[$i]);
-                    $stmtDetail->bind_param("iii", $peminjamanId, $bid, $qty);
-                    $stmtDetail->execute();
+                    if (!$check) {
+                        $error = "Data barang #$bid tidak ditemukan.";
+                        break;
+                    }
+                    if ($check['stok_tersedia'] < $qty) {
+                        $error = "Stok '{$check['nama_barang']}' tidak mencukupi (Tersedia: {$check['stok_tersedia']}, Diajukan: $qty).";
+                        break;
+                    }
                 }
-                $stmtDetail->close();
 
-                $conn->commit();
-                $success = "Pengajuan peminjaman #$peminjamanId berhasil dibuat! Menunggu persetujuan admin.";
+                if (!$error) {
+                    // Insert peminjaman header
+                    $stmt = $conn->prepare("INSERT INTO peminjaman (user_id, tanggal_pinjam, tanggal_kembali_rencana, keperluan, status) VALUES (?, ?, ?, ?, 'pending')");
+                    $stmt->bind_param("isss", $userId, $tanggalPinjam, $tanggalKembali, $keperluan);
+                    $stmt->execute();
+                    $peminjamanId = $conn->insert_id;
+                    $stmt->close();
+
+                    // Insert details
+                    $stmtDetail = $conn->prepare("INSERT INTO peminjaman_detail (peminjaman_id, barang_id, jumlah) VALUES (?, ?, ?)");
+                    foreach ($requestedItems as $bid => $qty) {
+                        $stmtDetail->bind_param("iii", $peminjamanId, $bid, $qty);
+                        $stmtDetail->execute();
+                    }
+                    $stmtDetail->close();
+
+                    $conn->commit();
+                    $success = "Pengajuan peminjaman #$peminjamanId berhasil dibuat! Menunggu verifikasi dan persetujuan petugas.";
+                } else {
+                    $conn->rollback();
+                }
             } catch (Exception $ex) {
                 $conn->rollback();
-                $error = 'Terjadi kesalahan. Coba lagi.';
+                $error = 'Terjadi kesalahan sistem saat membuat pengajuan: ' . $ex->getMessage();
             }
         }
     }
@@ -96,7 +123,7 @@ require_once __DIR__ . '/../includes/header.php';
                             <th>Barang</th>
                             <th>Stok</th>
                             <th>Kondisi</th>
-                            <th></th>
+                            <th>Pilih</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -104,12 +131,17 @@ require_once __DIR__ . '/../includes/header.php';
                         <tr>
                             <td>
                                 <strong><?= e($b['nama_barang']) ?></strong>
-                                <br><small style="color:var(--secondary)"><?= e($b['nama_kategori']) ?></small>
+                                <br><small style="color:var(--secondary)"><?= e($b['nama_kategori'] ?: 'Tanpa Kategori') ?></small>
                             </td>
                             <td><span class="stock-info available"><?= $b['stok_tersedia'] ?></span></td>
                             <td><span class="badge badge-<?= $b['kondisi'] ?>"><?= ucfirst(str_replace('_', ' ', $b['kondisi'])) ?></span></td>
                             <td>
-                                <button type="button" class="btn btn-sm btn-primary" onclick="addToCart(<?= $b['id'] ?>, '<?= e($b['nama_barang']) ?>', <?= $b['stok_tersedia'] ?>)">
+                                <button type="button" class="btn btn-sm btn-primary"
+                                    data-action="add-to-cart"
+                                    data-id="<?= $b['id'] ?>"
+                                    data-nama="<?= e($b['nama_barang']) ?>"
+                                    data-stok="<?= $b['stok_tersedia'] ?>"
+                                    title="Tambah ke peminjaman">
                                     <i class="fas fa-plus"></i>
                                 </button>
                             </td>
@@ -129,6 +161,7 @@ require_once __DIR__ . '/../includes/header.php';
         </div>
         <div class="card-body">
             <form method="POST" id="form-peminjaman">
+                <?= csrf_field() ?>
                 <div id="cart-items">
                     <div class="empty-state">
                         <i class="fas fa-shopping-cart"></i>
@@ -146,16 +179,16 @@ require_once __DIR__ . '/../includes/header.php';
                     </div>
                     <div class="form-group">
                         <label for="tanggal_kembali_rencana"><i class="fas fa-calendar-check"></i> Rencana Kembali</label>
-                        <input type="date" id="tanggal_kembali_rencana" name="tanggal_kembali_rencana" required>
+                        <input type="date" id="tanggal_kembali_rencana" name="tanggal_kembali_rencana" required value="<?= date('Y-m-d', strtotime('+3 days')) ?>">
                     </div>
                 </div>
 
                 <div class="form-group">
                     <label for="keperluan"><i class="fas fa-info-circle"></i> Keperluan Peminjaman</label>
-                    <textarea id="keperluan" name="keperluan" required placeholder="Jelaskan keperluan peminjaman barang..."></textarea>
+                    <textarea id="keperluan" name="keperluan" required placeholder="Jelaskan keperluan dan lokasi peminjaman barang..."></textarea>
                 </div>
 
-                <button type="submit" class="btn btn-primary btn-full" onclick="return cart.length > 0 || (alert('Pilih minimal satu barang!'), false)">
+                <button type="submit" class="btn btn-primary btn-full" onclick="return cart.length > 0 || (alert('Pilih minimal satu barang di tabel sebelah kiri!'), false)">
                     <i class="fas fa-paper-plane"></i> Ajukan Peminjaman
                 </button>
             </form>

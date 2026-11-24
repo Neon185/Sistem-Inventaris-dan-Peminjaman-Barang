@@ -7,6 +7,7 @@ $success = '';
 
 // Handle CRUD
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    verify_csrf();
     $action = $_POST['action'] ?? '';
 
     if ($action === 'add') {
@@ -25,10 +26,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $stmt->close();
         }
     } elseif ($action === 'edit') {
-        $id = intval($_POST['id']);
+        $id = intval($_POST['id'] ?? 0);
         $nama = trim($_POST['nama_kategori'] ?? '');
         $desc = trim($_POST['deskripsi'] ?? '');
-        if (empty($nama)) {
+        if (empty($nama) || $id <= 0) {
             $error = 'Nama kategori wajib diisi.';
         } else {
             $stmt = $conn->prepare("UPDATE kategori SET nama_kategori = ?, deskripsi = ? WHERE id = ?");
@@ -41,14 +42,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $stmt->close();
         }
     } elseif ($action === 'delete') {
-        $id = intval($_POST['id']);
+        $id = intval($_POST['id'] ?? 0);
         // Check if category has items
         $check = $conn->query("SELECT COUNT(*) as c FROM barang WHERE kategori_id = $id")->fetch_assoc()['c'];
         if ($check > 0) {
-            $error = "Kategori tidak bisa dihapus karena masih memiliki $check barang.";
+            $error = "Kategori tidak bisa dihapus karena masih digunakan oleh $check barang inventaris.";
         } else {
-            $conn->query("DELETE FROM kategori WHERE id = $id");
-            $success = 'Kategori berhasil dihapus.';
+            $stmt = $conn->prepare("DELETE FROM kategori WHERE id = ?");
+            $stmt->bind_param("i", $id);
+            if ($stmt->execute()) {
+                $success = 'Kategori berhasil dihapus.';
+            } else {
+                $error = 'Gagal menghapus kategori.';
+            }
+            $stmt->close();
         }
     }
 }
@@ -93,10 +100,11 @@ require_once __DIR__ . '/../includes/header.php';
                         <td><span class="badge badge-approved"><?= $row['jumlah_barang'] ?> barang</span></td>
                         <td>
                             <div class="btn-group">
-                                <button class="btn btn-sm btn-warning" onclick="editKategori(<?= htmlspecialchars(json_encode($row)) ?>)">
+                                <button class="btn btn-sm btn-warning" onclick='editKategori(<?= htmlspecialchars(json_encode($row, JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, "UTF-8") ?>)'>
                                     <i class="fas fa-edit"></i>
                                 </button>
                                 <form method="POST" style="display:inline">
+                                    <?= csrf_field() ?>
                                     <input type="hidden" name="action" value="delete">
                                     <input type="hidden" name="id" value="<?= $row['id'] ?>">
                                     <button type="submit" class="btn btn-sm btn-danger btn-delete"><i class="fas fa-trash"></i></button>
@@ -111,7 +119,7 @@ require_once __DIR__ . '/../includes/header.php';
         <?php else: ?>
         <div class="empty-state">
             <i class="fas fa-tags"></i>
-            <h3>Belum ada kategori</h3>
+            <h3>Belum ada data kategori</h3>
             <p>Tambahkan kategori baru untuk memulai</p>
         </div>
         <?php endif; ?>
@@ -126,6 +134,7 @@ require_once __DIR__ . '/../includes/header.php';
             <button class="modal-close">&times;</button>
         </div>
         <form method="POST">
+            <?= csrf_field() ?>
             <div class="modal-body">
                 <input type="hidden" name="action" value="add">
                 <div class="form-group">
@@ -153,6 +162,7 @@ require_once __DIR__ . '/../includes/header.php';
             <button class="modal-close">&times;</button>
         </div>
         <form method="POST">
+            <?= csrf_field() ?>
             <div class="modal-body">
                 <input type="hidden" name="action" value="edit">
                 <input type="hidden" name="id" id="edit-id">

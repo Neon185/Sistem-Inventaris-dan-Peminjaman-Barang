@@ -11,7 +11,8 @@ CREATE TABLE IF NOT EXISTS users (
     email VARCHAR(100) NOT NULL UNIQUE,
     password VARCHAR(255) NOT NULL,
     role ENUM('admin','user') NOT NULL DEFAULT 'user',
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_user_role (role)
 ) ENGINE=InnoDB;
 
 -- Pengaturan aplikasi
@@ -40,7 +41,9 @@ CREATE TABLE IF NOT EXISTS barang (
     kondisi ENUM('baik','rusak_ringan','rusak_berat') NOT NULL DEFAULT 'baik',
     gambar VARCHAR(255) DEFAULT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (kategori_id) REFERENCES kategori(id) ON DELETE CASCADE
+    FOREIGN KEY (kategori_id) REFERENCES kategori(id) ON DELETE RESTRICT,
+    INDEX idx_barang_kategori (kategori_id),
+    INDEX idx_barang_stok (stok_tersedia)
 ) ENGINE=InnoDB;
 
 -- Tabel Peminjaman (header)
@@ -55,7 +58,10 @@ CREATE TABLE IF NOT EXISTS peminjaman (
     alasan_penolakan TEXT DEFAULT NULL,
     catatan_pengembalian TEXT DEFAULT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    INDEX idx_peminjaman_user (user_id),
+    INDEX idx_peminjaman_status (status),
+    INDEX idx_peminjaman_dates (tanggal_pinjam, tanggal_kembali_rencana)
 ) ENGINE=InnoDB;
 
 -- Tabel Detail Peminjaman
@@ -65,9 +71,12 @@ CREATE TABLE IF NOT EXISTS peminjaman_detail (
     barang_id INT NOT NULL,
     jumlah INT NOT NULL DEFAULT 1,
     FOREIGN KEY (peminjaman_id) REFERENCES peminjaman(id) ON DELETE CASCADE,
-    FOREIGN KEY (barang_id) REFERENCES barang(id) ON DELETE CASCADE
+    FOREIGN KEY (barang_id) REFERENCES barang(id) ON DELETE RESTRICT,
+    INDEX idx_detail_peminjaman (peminjaman_id),
+    INDEX idx_detail_barang (barang_id)
 ) ENGINE=InnoDB;
 
 -- Insert default admin (password: password)
 INSERT INTO users (nama, email, password, role) VALUES
-('Administrator', 'admin@admin.com', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'admin');
+('Administrator', 'admin@admin.com', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'admin')
+ON DUPLICATE KEY UPDATE nama = VALUES(nama);

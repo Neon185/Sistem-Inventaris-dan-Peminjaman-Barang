@@ -6,31 +6,63 @@ $error = '';
 $success = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    verify_csrf();
     $action = $_POST['action'] ?? '';
 
     if ($action === 'add' || $action === 'edit') {
-        $kategoriId = intval($_POST['kategori_id']);
+        $kategoriId = intval($_POST['kategori_id'] ?? 0);
         $nama = trim($_POST['nama_barang'] ?? '');
         $desc = trim($_POST['deskripsi'] ?? '');
-        $stokTotal = intval($_POST['stok_total']);
+        $stokTotal = intval($_POST['stok_total'] ?? 0);
         $kondisi = $_POST['kondisi'] ?? 'baik';
+        if (!in_array($kondisi, ['baik', 'rusak_ringan', 'rusak_berat'])) {
+            $kondisi = 'baik';
+        }
 
         if (empty($nama) || $kategoriId <= 0 || $stokTotal < 0) {
-            $error = 'Data barang tidak valid.';
+            $error = 'Nama barang, kategori, dan stok total wajib diisi dengan benar.';
         } else {
             // Handle image upload
             $gambar = $_POST['existing_gambar'] ?? null;
+            $uploadDir = __DIR__ . '/../uploads/';
+            if (!is_dir($uploadDir)) {
+                mkdir($uploadDir, 0755, true);
+            }
+
             if (isset($_FILES['gambar']) && $_FILES['gambar']['error'] === UPLOAD_ERR_OK) {
-                $ext = strtolower(pathinfo($_FILES['gambar']['name'], PATHINFO_EXTENSION));
-                $allowed = ['jpg','jpeg','png','gif','webp'];
-                if (in_array($ext, $allowed)) {
-                    $filename = 'barang_' . time() . '_' . rand(1000,9999) . '.' . $ext;
-                    $uploadDir = __DIR__ . '/../uploads/';
-                    if (move_uploaded_file($_FILES['gambar']['tmp_name'], $uploadDir . $filename)) {
-                        $gambar = $filename;
-                    }
+                if ($_FILES['gambar']['size'] > 2 * 1024 * 1024) {
+                    $error = 'Ukuran gambar maksimal 2 MB.';
                 } else {
-                    $error = 'Format gambar tidak didukung. Gunakan JPG, PNG, GIF, atau WebP.';
+                    $ext = strtolower(pathinfo($_FILES['gambar']['name'], PATHINFO_EXTENSION));
+                    $allowedExts = ['jpg', 'jpeg', 'png', 'gif', 'webp'];
+                    
+                    $mime = '';
+                    if (function_exists('finfo_open')) {
+                        $finfo = finfo_open(FILEINFO_MIME_TYPE);
+                        $mime = finfo_file($finfo, $_FILES['gambar']['tmp_name']);
+                        finfo_close($finfo);
+                    } elseif (function_exists('mime_content_type')) {
+                        $mime = mime_content_type($_FILES['gambar']['tmp_name']);
+                    }
+                    $allowedMimes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
+
+                    if (in_array($ext, $allowedExts) && ($mime === '' || in_array($mime, $allowedMimes))) {
+                        $filename = 'barang_' . time() . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
+                        if (move_uploaded_file($_FILES['gambar']['tmp_name'], $uploadDir . $filename)) {
+                            // Delete old image if edit
+                            if ($action === 'edit' && !empty($_POST['existing_gambar'])) {
+                                $oldFile = $uploadDir . basename($_POST['existing_gambar']);
+                                if (is_file($oldFile)) {
+                                    @unlink($oldFile);
+                                }
+                            }
+                            $gambar = $filename;
+                        } else {
+                            $error = 'Gagal menyimpan file gambar ke server.';
+                        }
+                    } else {
+                        $error = 'Format file gambar tidak valid. Gunakan JPG, PNG, GIF, atau WebP.';
+                    }
                 }
             }
 
@@ -41,34 +73,46 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     if ($stmt->execute()) {
                         $success = 'Barang berhasil ditambahkan.';
                     } else {
-                        $error = 'Gagal menambahkan barang.';
+                        $error = 'Gagal menambahkan barang ke database.';
                     }
                     $stmt->close();
                 } else {
-                    $id = intval($_POST['id']);
-                    // Calculate stok_tersedia adjustment
+                    $id = intval($_POST['id'] ?? 0);
                     $old = $conn->query("SELECT stok_total, stok_tersedia FROM barang WHERE id = $id")->fetch_assoc();
-                    $diff = $stokTotal - $old['stok_total'];
-                    $stokTersedia = max(0, $old['stok_tersedia'] + $diff);
-
-                    $stmt = $conn->prepare("UPDATE barang SET kategori_id=?, nama_barang=?, deskripsi=?, stok_total=?, stok_tersedia=?, kondisi=?, gambar=? WHERE id=?");
-                    $stmt->bind_param("issiissi", $kategoriId, $nama, $desc, $stokTotal, $stokTersedia, $kondisi, $gambar, $id);
-                    if ($stmt->execute()) {
-                        $success = 'Barang berhasil diperbarui.';
+                    if (!$old) {
+                        $error = 'Data barang tidak ditemukan.';
                     } else {
-                        $error = 'Gagal memperbarui barang.';
+                        $currentlyBorrowed = $old['stok_total'] - $old['stok_tersedia'];
+                        if ($stokTotal < $currentlyBorrowed) {
+                            $error = "Stok total tidak boleh lebih kecil dari jumlah unit yang sedang dipinjam ($currentlyBorrowed unit).";
+                        } else {
+                            $stokTersedia = $stokTotal - $currentlyBorrowed;
+                            $stmt = $conn->prepare("UPDATE barang SET kategori_id=?, nama_barang=?, deskripsi=?, stok_total=?, stok_tersedia=?, kondisi=?, gambar=? WHERE id=?");
+                            $stmt->bind_param("issiissi", $kategoriId, $nama, $desc, $stokTotal, $stokTersedia, $kondisi, $gambar, $id);
+                            if ($stmt->execute()) {
+                                $success = 'Barang berhasil diperbarui.';
+                            } else {
+                                $error = 'Gagal memperbarui barang.';
+                            }
+                            $stmt->close();
+                        }
                     }
-                    $stmt->close();
                 }
             }
         }
     } elseif ($action === 'delete') {
-        $id = intval($_POST['id']);
-        // Check if any active borrowing
+        $id = intval($_POST['id'] ?? 0);
         $check = $conn->query("SELECT COUNT(*) as c FROM peminjaman_detail pd JOIN peminjaman p ON pd.peminjaman_id = p.id WHERE pd.barang_id = $id AND p.status IN ('pending','approved','borrowed')")->fetch_assoc()['c'];
         if ($check > 0) {
-            $error = "Barang tidak bisa dihapus karena masih ada $check peminjaman aktif.";
+            $error = "Barang tidak bisa dihapus karena masih ada $check transaksi peminjaman aktif.";
         } else {
+            $getImg = $conn->query("SELECT gambar FROM barang WHERE id = $id")->fetch_assoc();
+            if (!empty($getImg['gambar'])) {
+                $fileToDelete = __DIR__ . '/../uploads/' . basename($getImg['gambar']);
+                if (is_file($fileToDelete)) {
+                    @unlink($fileToDelete);
+                }
+            }
             $conn->query("DELETE FROM barang WHERE id = $id");
             $success = 'Barang berhasil dihapus.';
         }
@@ -108,8 +152,8 @@ require_once __DIR__ . '/../includes/header.php';
                         <th>Gambar</th>
                         <th>Nama Barang</th>
                         <th>Kategori</th>
-                        <th>Stok Total</th>
-                        <th>Stok Tersedia</th>
+                        <th>Total</th>
+                        <th>Tersedia</th>
                         <th>Kondisi</th>
                         <th>Aksi</th>
                     </tr>
@@ -119,9 +163,11 @@ require_once __DIR__ . '/../includes/header.php';
                     <tr>
                         <td>
                             <?php if ($row['gambar']): ?>
-                                <img src="../uploads/<?= e($row['gambar']) ?>" alt="<?= e($row['nama_barang']) ?>">
+                                <img src="../uploads/<?= e($row['gambar']) ?>" alt="<?= e($row['nama_barang']) ?>" style="width:50px; height:50px; object-fit:cover; border-radius:8px; border:1px solid var(--border);">
                             <?php else: ?>
-                                <div style="width:50px;height:50px;background:var(--gray-light);border-radius:var(--radius);display:flex;align-items:center;justify-content:center;color:var(--gray);"><i class="fas fa-image"></i></div>
+                                <div style="width:50px; height:50px; background:var(--gray-light); border-radius:8px; display:grid; place-items:center; color:var(--gray);">
+                                    <i class="fas fa-image"></i>
+                                </div>
                             <?php endif; ?>
                         </td>
                         <td>
@@ -130,7 +176,7 @@ require_once __DIR__ . '/../includes/header.php';
                                 <br><small style="color:var(--secondary)"><?= e(mb_strimwidth($row['deskripsi'], 0, 60, '...')) ?></small>
                             <?php endif; ?>
                         </td>
-                        <td><span class="badge badge-approved"><?= e($row['nama_kategori']) ?></span></td>
+                        <td><span class="badge badge-approved"><?= e($row['nama_kategori'] ?: 'Tanpa Kategori') ?></span></td>
                         <td><?= $row['stok_total'] ?></td>
                         <td>
                             <span class="stock-info <?= $row['stok_tersedia'] > 0 ? 'available' : 'empty' ?>">
@@ -140,10 +186,11 @@ require_once __DIR__ . '/../includes/header.php';
                         <td><span class="badge badge-<?= $row['kondisi'] ?>"><?= ucfirst(str_replace('_', ' ', $row['kondisi'])) ?></span></td>
                         <td>
                             <div class="btn-group">
-                                <button class="btn btn-sm btn-warning" onclick='editBarang(<?= json_encode($row) ?>)'>
+                                <button class="btn btn-sm btn-warning" onclick='editBarang(<?= htmlspecialchars(json_encode($row, JSON_HEX_APOS | JSON_HEX_QUOT), ENT_QUOTES, "UTF-8") ?>)'>
                                     <i class="fas fa-edit"></i>
                                 </button>
                                 <form method="POST" style="display:inline">
+                                    <?= csrf_field() ?>
                                     <input type="hidden" name="action" value="delete">
                                     <input type="hidden" name="id" value="<?= $row['id'] ?>">
                                     <button type="submit" class="btn btn-sm btn-danger btn-delete"><i class="fas fa-trash"></i></button>
@@ -158,8 +205,8 @@ require_once __DIR__ . '/../includes/header.php';
         <?php else: ?>
         <div class="empty-state">
             <i class="fas fa-box-open"></i>
-            <h3>Belum ada barang</h3>
-            <p>Tambahkan barang baru untuk memulai</p>
+            <h3>Belum ada data barang</h3>
+            <p>Klik tombol "Tambah Barang" untuk menambahkan inventaris baru</p>
         </div>
         <?php endif; ?>
     </div>
@@ -169,10 +216,11 @@ require_once __DIR__ . '/../includes/header.php';
 <div class="modal-overlay" id="modalAdd">
     <div class="modal">
         <div class="modal-header">
-            <h3><i class="fas fa-plus"></i> Tambah Barang</h3>
+            <h3><i class="fas fa-plus-circle"></i> Tambah Barang</h3>
             <button class="modal-close">&times;</button>
         </div>
         <form method="POST" enctype="multipart/form-data">
+            <?= csrf_field() ?>
             <div class="modal-body">
                 <input type="hidden" name="action" value="add">
                 <div class="form-group">
@@ -190,7 +238,7 @@ require_once __DIR__ . '/../includes/header.php';
                 </div>
                 <div class="form-group">
                     <label>Deskripsi</label>
-                    <textarea name="deskripsi" placeholder="Deskripsi barang"></textarea>
+                    <textarea name="deskripsi" placeholder="Deskripsi barang (opsional)"></textarea>
                 </div>
                 <div class="form-row">
                     <div class="form-group">
@@ -207,7 +255,7 @@ require_once __DIR__ . '/../includes/header.php';
                     </div>
                 </div>
                 <div class="form-group">
-                    <label>Gambar (opsional)</label>
+                    <label>Gambar (maks 2MB)</label>
                     <input type="file" name="gambar" accept="image/*">
                 </div>
             </div>
@@ -227,6 +275,7 @@ require_once __DIR__ . '/../includes/header.php';
             <button class="modal-close">&times;</button>
         </div>
         <form method="POST" enctype="multipart/form-data">
+            <?= csrf_field() ?>
             <div class="modal-body">
                 <input type="hidden" name="action" value="edit">
                 <input type="hidden" name="id" id="eb-id">
@@ -262,7 +311,7 @@ require_once __DIR__ . '/../includes/header.php';
                     </div>
                 </div>
                 <div class="form-group">
-                    <label>Gambar Baru (kosongkan jika tidak diganti)</label>
+                    <label>Gambar Baru (maks 2MB, kosongkan jika tidak diganti)</label>
                     <input type="file" name="gambar" accept="image/*">
                 </div>
             </div>
