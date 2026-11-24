@@ -831,6 +831,8 @@ input[type="password"],
 input[type="number"],
 input[type="date"],
 input[type="file"],
+input[type="search"],
+input:not([type]),
 textarea,
 select {
     width: 100%;
@@ -841,6 +843,28 @@ select {
     font-family: inherit;
     transition: var(--transition);
     background: var(--surface);
+    color: var(--white);
+    color-scheme: dark;
+}
+
+input::placeholder,
+textarea::placeholder {
+    color: rgba(242, 255, 246, 0.55);
+}
+
+select option {
+    background-color: var(--surface);
+    color: var(--white);
+}
+
+/* Fix browser autofill text and background color in dark theme */
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
+input:-webkit-autofill:active {
+    -webkit-box-shadow: 0 0 0 30px var(--surface) inset !important;
+    -webkit-text-fill-color: var(--white) !important;
+    caret-color: var(--white);
 }
 
 input:focus, textarea:focus, select:focus {
