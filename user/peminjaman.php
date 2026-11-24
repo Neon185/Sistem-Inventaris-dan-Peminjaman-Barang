@@ -18,6 +18,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $error = 'Semua field (tanggal pinjam, rencana kembali, keperluan) wajib diisi.';
     } elseif (empty($rawBarangIds) || !is_array($rawBarangIds)) {
         $error = 'Pilih minimal satu barang untuk diajukan peminjamannya.';
+    } elseif ($tanggalPinjam < date('Y-m-d')) {
+        $error = 'Tanggal pinjam tidak boleh sebelum hari ini.';
     } elseif ($tanggalKembali < $tanggalPinjam) {
         $error = 'Tanggal kembali tidak boleh lebih awal dari tanggal pinjam.';
     } else {
@@ -78,6 +80,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $stmtDetail->close();
 
                     $conn->commit();
+                    if (function_exists('logAktivitas')) {
+                        logAktivitas($conn, 'pengajuan_baru', "Mengajukan peminjaman #$peminjamanId (" . count($requestedItems) . " jenis barang)");
+                    }
                     $success = "Pengajuan peminjaman #$peminjamanId berhasil dibuat! Menunggu verifikasi dan persetujuan petugas.";
                 } else {
                     $conn->rollback();
@@ -136,12 +141,8 @@ require_once __DIR__ . '/../includes/header.php';
                             <td><span class="stock-info available"><?= $b['stok_tersedia'] ?></span></td>
                             <td><span class="badge badge-<?= $b['kondisi'] ?>"><?= ucfirst(str_replace('_', ' ', $b['kondisi'])) ?></span></td>
                             <td>
-                                <button type="button" class="btn btn-sm btn-primary"
-                                    data-action="add-to-cart"
-                                    data-id="<?= $b['id'] ?>"
-                                    data-nama="<?= e($b['nama_barang']) ?>"
-                                    data-stok="<?= $b['stok_tersedia'] ?>"
-                                    title="Tambah ke peminjaman">
+                                <button type="button" class="btn btn-sm btn-primary btn-add-cart" aria-label="Tambah ke keranjang"
+                                    data-id="<?= (int)$b['id'] ?>" data-nama="<?= e($b['nama_barang']) ?>" data-stok="<?= (int)$b['stok_tersedia'] ?>">
                                     <i class="fas fa-plus"></i>
                                 </button>
                             </td>
@@ -188,7 +189,7 @@ require_once __DIR__ . '/../includes/header.php';
                     <textarea id="keperluan" name="keperluan" required placeholder="Jelaskan keperluan dan lokasi peminjaman barang..."></textarea>
                 </div>
 
-                <button type="submit" class="btn btn-primary btn-full" onclick="return cart.length > 0 || (alert('Pilih minimal satu barang di tabel sebelah kiri!'), false)">
+                <button type="submit" class="btn btn-primary btn-full" onclick="return (typeof cart !== 'undefined' && cart.length > 0) || (alert('Pilih minimal satu barang di tabel sebelah kiri!'), false)">
                     <i class="fas fa-paper-plane"></i> Ajukan Peminjaman
                 </button>
             </form>
