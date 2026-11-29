@@ -205,4 +205,19 @@ require_once __DIR__ . '/../includes/header.php';
 }
 </style>
 
+<script>
+// Delegasi klik tombol + untuk menambah barang ke keranjang
+document.addEventListener('DOMContentLoaded', function() {
+    var table = document.querySelector('.table-responsive');
+    if (table) {
+        table.addEventListener('click', function(e) {
+            var btn = e.target.closest('.btn-add-cart');
+            if (btn) {
+                addToCart(btn.dataset.id, btn.dataset.nama, btn.dataset.stok);
+            }
+        });
+    }
+});
+</script>
+
 <?php require_once __DIR__ . '/../includes/footer.php'; ?>

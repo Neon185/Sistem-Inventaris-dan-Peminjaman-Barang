@@ -272,14 +272,7 @@ require_once __DIR__ . '/../includes/header.php';
                                     <button class="btn btn-sm btn-danger" onclick="showReject(<?= $row['id'] ?>, 'cancel_approved')">
                                         <i class="fas fa-ban"></i> Batal
                                     </button>
-                                    <a href="../cetak.php?id=<?= $row['id'] ?>" target="_blank" class="btn btn-sm btn-outline" title="Cetak Surat Bukti">
-                                        <i class="fas fa-print"></i>
-                                    </a>
-                                <?php elseif (in_array($row['status'], ['borrowed', 'returned'])): ?>
-                                    <a href="../cetak.php?id=<?= $row['id'] ?>" target="_blank" class="btn btn-sm btn-outline" title="Cetak Surat Bukti">
-                                        <i class="fas fa-print"></i> Cetak
-                                    </a>
-                                <?php else: ?>
+                                <?php elseif (!in_array($row['status'], ['borrowed', 'returned'])): ?>
                                     <span style="color:var(--gray)">-</span>
                                 <?php endif; ?>
                             </div>

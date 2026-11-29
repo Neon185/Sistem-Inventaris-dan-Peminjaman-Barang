@@ -189,11 +189,7 @@ require_once __DIR__ . '/../includes/header.php';
                     </button>
                 </form>
             <?php endif; ?>
-            <?php if (in_array($row['status'], ['approved', 'borrowed', 'returned'])): ?>
-                <a href="../cetak.php?id=<?= $row['id'] ?>" target="_blank" class="btn btn-sm btn-outline">
-                    <i class="fas fa-print"></i> Cetak Bukti Peminjaman
-                </a>
-            <?php endif; ?>
+
         </div>
     </article>
     <?php endforeach; ?>

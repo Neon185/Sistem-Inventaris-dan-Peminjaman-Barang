@@ -271,7 +271,7 @@ $filterUrl = function ($ff) use ($q) {
                         <th>Rencana Kembali</th>
                         <th>Kembali Aktual</th>
                         <th>Kondisi</th>
-                        <th>Catatan</th><th>Cetak</th>
+                        <th>Catatan</th>
                     </tr>
                 </thead>
                 <tbody>
